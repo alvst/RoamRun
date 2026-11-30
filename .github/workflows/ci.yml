@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     # Not for a change of documents alone (the tests take over ten minutes), except those whose
     # commands a test checks (DocumentTests) or that go into the app and the archives (the skills):
     # the last pattern that matches a file decides.

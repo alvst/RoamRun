@@ -20,7 +20,7 @@ SIGN_ID ?= -
 NOTARY_PROFILE ?=
 SIGN_FLAGS = --force --options runtime $(if $(filter -,$(SIGN_ID))$(findstring Apple Development,$(SIGN_ID)),,--timestamp)
 
-.PHONY: all build app run dmg release-dmg icon install-cli test clean device-lib device-probe licenses audit roamrunctl-archives lint-ja page-check format
+.PHONY: all build app run dmg release-dmg release-lib icon install-cli test clean device-lib device-probe licenses audit roamrunctl-archives lint-ja page-check format
 
 all: app
 
@@ -79,8 +79,11 @@ test: device-lib
 
 # Device control: RoamRun's own Rust library over idevice (pinned in its Cargo.toml and
 # Cargo.lock), for macOS. Needs Rust 1.88+: with rustup, the one rust-toolchain.toml there
-# names is fetched and used. CARGO= picks another cargo.
-CARGO ?= cargo
+# names is fetched and used, whichever cargo is first in PATH (Homebrew's doesn't read that file);
+# without, that cargo. CARGO= picks another.
+RUST = $(shell sed -n 's/^channel = "\(.*\)"/\1/p' Rust/RoamRunDevice/rust-toolchain.toml)
+RUSTUP_CARGO = rustup run --install $(RUST) cargo
+CARGO ?= $(if $(shell command -v rustup),$(RUSTUP_CARGO),cargo)
 device-lib:
 	# The C objects idevice's crypto brings get the app's deployment target; setting
 	# MACOSX_DEPLOYMENT_TARGET instead also reaches the proc-macro dylibs, which then don't load.
@@ -151,6 +154,14 @@ RELEASE_SIGN_ID ?= Developer ID Application
 RELEASE_NOTARY_PROFILE ?= roamrun-notary
 # Built under a -pending name; the release name appears only once every check passed.
 PENDING_DMG = $(APP_NAME)-$(VERSION)-pending.dmg
+# A release's is that Rust, as in CI, and nothing else: what was built says which it came from
+# (RUSTC can be set to another).
+release-lib:
+	$(MAKE) device-lib CARGO="$(RUSTUP_CARGO)"
+	@want=$$(rustup run --install $(RUST) rustc -vV | sed -n 's/^commit-hash: //p'); \
+	built=$$(strings -a .build/device/release/libroamrun_device.a | grep -oE 'rustc/[0-9a-f]{40}' | cut -d/ -f2 | sort -u); \
+	[ -n "$$want" ] && [ "$$built" = "$$want" ] || { \
+		echo "the device library isn't built by Rust $(RUST) alone (wanted $$want, found: $$built)"; exit 1; }
 # The tag must name the commit the dmg is built from (AGENTS.md), so it needs git to say which.
 release-dmg:
 	@git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { \
@@ -161,19 +172,43 @@ release-dmg:
 	if [ -n "$$t" ] && [ "$$t" != "$$(git rev-parse HEAD)" ]; then \
 		echo "tag v$(VERSION) is on $$t, not on HEAD — check out that commit or bump the version"; exit 1; fi
 	rm -f $(DMG) $(PENDING_DMG)
-	$(MAKE) dmg DMG="$(PENDING_DMG)" SIGN_ID="$(RELEASE_SIGN_ID)" NOTARY_PROFILE="$(RELEASE_NOTARY_PROFILE)"
+	$(MAKE) release-lib
+	$(MAKE) dmg CARGO="$(RUSTUP_CARGO)" DMG="$(PENDING_DMG)" SIGN_ID="$(RELEASE_SIGN_ID)" NOTARY_PROFILE="$(RELEASE_NOTARY_PROFILE)"
 	xcrun stapler validate $(BUNDLE)
 	xcrun stapler validate $(PENDING_DMG)
 	spctl -a -vv -t exec $(BUNDLE) 2>&1 | grep -q "source=Notarized Developer ID"
 	mv $(PENDING_DMG) $(DMG)
 	@echo "Release $(DMG) is signed, notarized and stapled, built from $$(git rev-parse HEAD) (gh release create --target)"
 
+# Whether this release branch can go into main (AGENTS.md): pushed as it is here, main in it, a version
+# and a build number above main's, not out yet, and no pull request left open into it (GitHub would
+# point those at main). Prints the merge, of this very commit.
+.PHONY: release-ready
+PLIST_OF = git show $(1):Info.plist | plutil -extract $(2) raw -
+release-ready:
+	@git fetch -q origin +refs/heads/main:refs/remotes/origin/main +refs/heads/release/$(VERSION):refs/remotes/origin/release/$(VERSION) \
+		|| { echo "couldn't fetch main and release/$(VERSION) (the version in Info.plist here)"; exit 1; }
+	@[ "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/release/$(VERSION))" ] && [ -z "$$(git status --porcelain -uno)" ] \
+		|| { echo "what is checked out isn't release/$(VERSION) as it is on GitHub"; exit 1; }
+	@git merge-base --is-ancestor origin/main HEAD \
+		|| { echo "main isn't in release/$(VERSION): merge it in, and check again what it touches"; exit 1; }
+	@tag=$$(git ls-remote origin refs/tags/v$(VERSION)) && [ -z "$$tag" ] || { echo "v$(VERSION) is out"; exit 1; }
+	@main=$$($(call PLIST_OF,origin/main,CFBundleShortVersionString)) && [ -n "$$main" ] \
+		&& [ "$$(printf '%s\n' "$$main" "$(VERSION)" | sort -V | tail -1)" = "$(VERSION)" ] \
+		|| { echo "main is at $$main already, and release/$(VERSION) has that in it"; exit 1; }
+	@here=$$($(call PLIST_OF,HEAD,CFBundleVersion)) && main=$$($(call PLIST_OF,origin/main,CFBundleVersion)) && [ "$$here" -gt "$$main" ] \
+		|| { echo "CFBundleVersion $$here must be above main's, $$main"; exit 1; }
+	@open=$$(gh pr list --base release/$(VERSION) --json number --jq '.[].number') && [ -z "$$open" ] \
+		|| { echo "pull requests open into release/$(VERSION), or gh didn't answer:" $$open; exit 1; }
+	@echo "release/$(VERSION) can go into main, once CI has passed:"
+	@echo "gh pr ready release/$(VERSION); gh pr merge release/$(VERSION) --merge --match-head-commit $$(git rev-parse HEAD)"
+
 # roamrunctl's archives for a release: the ones CI built from this very commit (Linux, Windows,
-# macOS), and their checksums. Only a push's run: a pull request's builds its merge with the base,
+# macOS), and their checksums. Only a push to main's run: a pull request's builds its merge with the base,
 # not this commit, and the weekly one none. CI keeps them 14 days: after that, run the commit's CI again.
 roamrunctl-archives:
-	@run=$$(gh run list --workflow CI --commit $$(git rev-parse HEAD) --event push --status success --json databaseId --jq '.[0].databaseId // empty'); \
-	[ -n "$$run" ] || { echo "no CI run of a push has passed for $$(git rev-parse HEAD) yet (a release is built from a commit on main)"; exit 1; }; \
+	@run=$$(gh run list --workflow CI --branch main --commit $$(git rev-parse HEAD) --event push --status success --json databaseId --jq '.[0].databaseId // empty'); \
+	[ -n "$$run" ] || { echo "no CI run of a push to main has passed for $$(git rev-parse HEAD) yet (a release is built from a commit on main)"; exit 1; }; \
 	rm -rf roamrunctl-dist && gh run download $$run --pattern 'roamrunctl-*' --dir roamrunctl-dist
 	cd roamrunctl-dist && for d in */; do mv "$$d"* . && rmdir "$$d"; done \
 		&& ls roamrunctl-linux-x86_64.tar.gz roamrunctl-linux-aarch64.tar.gz roamrunctl-windows-x86_64.zip roamrunctl-windows-aarch64.zip \

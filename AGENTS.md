@@ -12,7 +12,7 @@ see `skills/roamrun/SKILL.md` — installed with `roamrun init` or
   It builds device control's Rust library first (`Rust/RoamRunDevice`), with the
   Rust its `rust-toolchain.toml` names (rustup fetches it); `CARGO=` picks another.
   After changing `Cargo.lock`: `make licenses`, and commit the file it writes; and `make audit`
-  (CI runs it too, and every Monday): an advisory against a crate it pins is either a reason
+  (CI runs it too, and every Monday on `main`): an advisory against a crate it pins is either a reason
   to change the crate or, looked into, a line in `scripts/audit-crates.py` saying why not.
 - `make format` runs SwiftFormat over the Swift sources: line breaks, indentation and spaces (the
   Makefile pins its version, `.swiftformat` lists its rules). Run it before a commit; CI doesn't check it.
@@ -88,21 +88,61 @@ What `type` sent (keys, spaces among them, how long it took — never the text) 
 debug level: `log stream --level debug --predicate 'subsystem == "io.github.mh-mobile.roamrun"
 AND category == "input"'`. Text that arrives short with a line here was dropped by the device.
 
+## Branches
+
+`main` holds what is released, `dev` the next version. What ships reaches `main` by a release only. Both
+take changes by pull request only, whoever pushes (rulesets on GitHub: no direct push, no force push, no deletion).
+
+| What | Cut from | Pull request into | `gh pr merge <number>` |
+|---|---|---|---|
+| a feature, a fix, their documents | `dev` | `dev` | `--squash` |
+| a release, `release/<version>` | `dev` | `main` | `--merge` |
+| a patch release, without what `dev` holds (a fix `dev` already has: `git cherry-pick -x`) | `main` | `main` | `--merge` |
+| a fix or a document an open release needs | that release | that release | `--squash` |
+| a document about what is released | `main` | `main` | `--merge` |
+| what can't wait and ships nothing: an advisory looked into, these rules, CI, the release's `make` targets | `main` | `main` | `--merge` |
+| `main` coming back | | `dev`, and any open release | `--merge` |
+
+- The default branch is `main`: say `gh pr create --base …`. A pull request from outside that belongs on `dev` gets its base
+  changed, then closed and reopened (CI ran against `main`).
+- Wait for CI, then merge: GitHub doesn't hold a merge back. Documents alone get no CI.
+- Whatever goes into `main` comes back right after (`gh pr create --base dev --head main`), with a merge commit. Squashed, the
+  branch doesn't hold `main`'s commits, and a later release can conflict; GitHub won't stop a squash there.
+- If it conflicts, cut a branch from `dev` (or the release), merge `origin/main` into it, resolve, and make that branch the pull
+  request, `--merge` too. After a patch release an open release always conflicts in `Info.plist`: keep its version, and set its
+  `CFBundleVersion` one above `main`'s (both may hold the same number, and git says nothing of that).
+- Two open releases go into `main` in the order of their versions. Between a release's merge and its tag, no other is made.
+- A feature not ready to ship doesn't go into `dev`. If it is reverted on a release, `main` coming back removes it from `dev`:
+  revert that revert there. If `dev` has built on it, look closely: that merge may conflict, or go through and break it.
+- A release given up: what was fixed on it goes into `dev` first.
+- No "Closes #…", in a description or a commit message: into `dev` a description's does nothing (GitHub heeds the default
+  branch's only), and the others close the issue when `main` has them, before the release is out. Close it by hand once it is.
+- A build of `dev` says the last release's version: go by the commit.
+- An advisory fails every pull request CI runs on. One that needs a crate's newer version goes into `dev`, or into a patch
+  release if it reaches users.
+
+No release has been made this way yet.
+
 ## Releasing
 
-0. Run docs/release-checklist.md on real devices.
-1. Bump `CFBundleShortVersionString` (shown by `roamrun --version`) and
-   `CFBundleVersion` (+1 each release) in `Info.plist`, on a `release/<version>` branch; open a
-   pull request, wait for CI, merge. `main` takes changes by pull request only (a ruleset on
-   GitHub: no direct push, no force push), whoever pushes. The release is the commit that merge
-   makes on `main` — not the branch's own tip, which a squash leaves behind: wait for CI on it too.
+0. For a release from `dev`: `git fetch && git merge-base --is-ancestor origin/main origin/dev && echo ok` (no "ok": `main` hasn't
+   come back into `dev`; do that first), then `git switch --no-track -C release/<version> origin/dev`. For a patch release,
+   `origin/main`. Bump `CFBundleShortVersionString` (shown by `roamrun --version`) and `CFBundleVersion` (one above `main`'s) in
+   `Info.plist` there, push it (`git push -u origin HEAD`), and open its pull request into `main` as a draft: CI runs on it.
+   Run docs/release-checklist.md on real devices with a build of it, all but what the checklist says comes after. After a
+   change on the branch, run again the items it touches.
+1. `make release-ready`, on the branch: it says what is missing, or prints the merge. The release is that merge's commit on
+   `main`: wait for CI on it too. Then `main` comes back into `dev` and any open release.
+   A fault found from here until the tag (Apple's notary being down isn't one: run step 2 again later): step 0 again, `release/<version>`
+   cut from `main`, with the fix, `CFBundleVersion` one higher and the items the fix touches. After the tag: a patch release.
 2. In a fresh clone of that commit on `main` (a working copy can hold uncommitted changes), first
    `make roamrunctl-archives` → `roamrunctl-dist/`: roamrunctl's archives as CI built them from
-   that same commit (it stops if no CI run of a push has passed for it), and their checksums.
+   that same commit (it stops if no CI run of a push to `main` has passed for it), and their checksums.
    Then the dmg: `make release-dmg` → `RoamRun-<version>.dmg`, Developer ID
    signed, notarized and stapled — it fails otherwise (it checks `stapler validate`
    and `spctl`). It needs the Developer ID Application identity in the keychain,
-   the notary profile from `xcrun notarytool store-credentials roamrun-notary`, and rustup.
+   the notary profile from `xcrun notarytool store-credentials roamrun-notary`, and rustup:
+   it builds with the Rust `rust-toolchain.toml` names, whichever cargo is first in PATH, and stops if another was used.
    It fetches idevice from the fork at the commit `Cargo.toml` pins: that commit carries a tag
    there (`roamrun-<version>`) — tag a new pin before releasing, or the build stops when its branch goes.
    Plain `make dmg` is the ad-hoc developer build, never a release.
@@ -115,6 +155,7 @@ AND category == "input"'`. Text that arrives short with a line here was dropped 
    holds the cask): the tag in `url`, the `sha256` of that tarball (`curl -L <url> | shasum -a 256`), `brew audit --formula`, and built
    once before the push — edited in the tap as Homebrew has it checked out (`cd "$(brew --repository mh-mobile/tap)"`),
    which is what this builds: `brew install --build-from-source mh-mobile/tap/roamrunctl && brew test roamrunctl`.
+   Then what docs/release-checklist.md says comes after.
 5. roamrunctl's install commands (its README) take the newest release's archives by name: once
    it is out, run each on its system — Linux, Windows, macOS (on Apple silicon and, if one is at
    hand, Intel), `brew install`, and
@@ -130,7 +171,7 @@ AND category == "input"'`. Text that arrives short with a line here was dropped 
    - `mh-mobile/bitrise-step-roamrun`: `roamrunctl_version`'s default in `step.yml` and its fallback
      in `step.sh`, its README's table and its `git::…@<tag>` examples; its CI; a tag `1.<n>.0` and a
      Release. It has no moving tag: users name the tag.
-   - Then RoamRun's own docs, in one pull request to `main`: `docs/bitrise.md` and `.ja.md` name the
+   - Then RoamRun's own docs, in one pull request to `main` (which then comes back): `docs/bitrise.md` and `.ja.md` name the
      Step's new tag, and `docs/ci.md` and `.ja.md` the action's new default roamrunctl.
 
 ## Rules
