@@ -282,6 +282,22 @@ private func parsed(_ s: String) -> Result<CLI.Parsed, CLI.ArgumentError> {
     #expect(CLI.appTarget(in: [], scheme: "App") == nil)
 }
 
+@Test func runSelectsAnAppForTheDestinationPlatform() {
+    func target(_ name: String, _ platform: String, _ type: String) -> [String: Any] {
+        ["buildSettings": ["WRAPPER_EXTENSION": "app", "PLATFORM_NAME": platform, "TARGET_NAME": name,
+                           "PRODUCT_TYPE": type]]
+    }
+    let phone = target("Phone", "iphoneos", "com.apple.product-type.application")
+    let watch = target("Watch", "watchos", "com.apple.product-type.application.watchapp2")
+    let modernWatch = target("NewWatch", "watchos", "com.apple.product-type.application")
+    let targets = [phone, watch, modernWatch]
+    #expect(CLI.appTarget(in: targets, scheme: "Watch", deviceType: "appleWatch")?["TARGET_NAME"] == "Watch")
+    #expect(CLI.appTarget(in: targets, scheme: "NewWatch", deviceType: "appleWatch")?["TARGET_NAME"] == "NewWatch")
+    #expect(CLI.appTarget(in: targets, scheme: "Watch", deviceType: "iPhone")?["TARGET_NAME"] == "Phone")
+    #expect(CLI.appTarget(in: [phone], scheme: "Phone", deviceType: "appleWatch") == nil)
+    #expect(CLI.appTarget(in: [watch], scheme: "Watch", deviceType: "iPhone") == nil)
+}
+
 @Test func aStatusProbeGetsOnlyTheTimeTheWaitHasLeft() {
     let now = Date.now
     #expect(CLI.probeSeconds(by: nil, now: now) == 10) // no --wait: unchanged

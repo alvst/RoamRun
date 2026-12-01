@@ -382,7 +382,8 @@ extension CLI {
         // The built .app: the build settings of the target that produces one.
         let settings = Proc.run(build[0], Array(build.dropFirst()) + ["-showBuildSettings", "-json"], timeout: 300)
         let targets = (try? JSONSerialization.jsonObject(with: Data(settings.out.utf8))) as? [[String: Any]] ?? []
-        guard let s = appTarget(in: targets, scheme: chosen), let dir = s["TARGET_BUILD_DIR"],
+        guard let s = appTarget(in: targets, scheme: chosen, deviceType: profile.deviceType),
+              let dir = s["TARGET_BUILD_DIR"],
               let wrapper = s["WRAPPER_NAME"]
         else {
             stop(
@@ -408,17 +409,20 @@ extension CLI {
         exec(launch.argv(udid: udid, bundleID: bundleID, console: false))
     }
 
-    /// The target `run` installs: an application (not an App Clip, extension or
-    /// watch app), the scheme's own target first.
-    nonisolated static func appTarget(in targets: [[String: Any]], scheme: String) -> [String: String]? {
+    /// Select an app for the destination platform, preferring the scheme's target.
+    nonisolated static func appTarget(in targets: [[String: Any]], scheme: String,
+                                      deviceType: String? = nil) -> [String: String]?
+    {
+        let watch = deviceType == "appleWatch"
         let apps = targets.compactMap {
             $0["buildSettings"] as? [String: String]
         }
         .filter {
-            $0["WRAPPER_EXTENSION"] == "app" && $0["PLATFORM_NAME"] != "watchos"
+            $0["WRAPPER_EXTENSION"] == "app" && ($0["PLATFORM_NAME"] == "watchos") == watch
         }
         let real = apps.filter {
-            $0["PRODUCT_TYPE"] == "com.apple.product-type.application"
+            $0["PRODUCT_TYPE"] == "com.apple.product-type.application" ||
+                (watch && $0["PRODUCT_TYPE"] == "com.apple.product-type.application.watchapp2")
         }
         let pool = real.isEmpty ? apps : real
         return pool.first {
