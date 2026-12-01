@@ -30,7 +30,9 @@ import Testing
     #expect(p.symbol == "ipad")
     p.deviceType = "appleTV"
     #expect(p.symbol == "appletv")
-    p.deviceType = "appleWatch" // unknown kinds fall back
+    p.deviceType = "appleWatch"
+    #expect(p.symbol == "applewatch")
+    p.deviceType = "unknown"
     #expect(p.symbol == "iphone")
 }
 

@@ -99,7 +99,7 @@ struct DeviceProfile: Identifiable, Codable, Equatable {
     /// Hardware UDID (xcodebuild `-destination id=`, devicectl `--device`),
     /// learned from remotepairingd once the bridge first connects.
     var udid: String?
-    /// devicectl's deviceType ("iPhone", "iPad", "realityDevice", "appleTV"), learned by UDID.
+    /// devicectl's deviceType, learned by UDID.
     var deviceType: String?
 
     var symbol: String {
@@ -110,6 +110,7 @@ struct DeviceProfile: Identifiable, Codable, Equatable {
         switch deviceType {
         case "iPad": return "ipad"
         case "appleTV": return "appletv"
+        case "appleWatch": return "applewatch"
         case "realityDevice": if #available(macOS 14, *) {
                 return "vision.pro"
             } else {

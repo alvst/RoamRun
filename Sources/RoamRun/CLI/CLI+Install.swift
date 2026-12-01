@@ -326,6 +326,9 @@ extension CLI {
                        configuration: String, logs: Bool, launch: Launch) -> Never
     {
         let udid = reachableUDID(profile)
+        let deviceType = runDeviceType(udid: udid, profile: profile,
+                                       devices: Proc
+                                           .devicectl(["list", "devices"], timeout: 30)?["devices"] as? [[String: Any]])
         let container: [String]
         if let workspace {
             container = ["-workspace", workspace]
@@ -382,10 +385,15 @@ extension CLI {
         // The built .app: the build settings of the target that produces one.
         let settings = Proc.run(build[0], Array(build.dropFirst()) + ["-showBuildSettings", "-json"], timeout: 300)
         let targets = (try? JSONSerialization.jsonObject(with: Data(settings.out.utf8))) as? [[String: Any]] ?? []
-        guard let s = appTarget(in: targets, scheme: chosen, deviceType: profile.deviceType),
+        guard let s = appTarget(in: targets, scheme: chosen, deviceType: deviceType),
               let dir = s["TARGET_BUILD_DIR"],
               let wrapper = s["WRAPPER_NAME"]
         else {
+            if deviceType == nil, hasWatchApp(in: targets) {
+                stop(
+                    "built, but couldn't determine the device type for \(profile.displayName) — check that Xcode lists it, then try again"
+                )
+            }
             stop(
                 "built, but couldn't find the .app in the build settings (\(firstLine(settings.err) ?? "no app target"))"
             )
@@ -409,10 +417,32 @@ extension CLI {
         exec(launch.argv(udid: udid, bundleID: bundleID, console: false))
     }
 
+    /// Prefer CoreDevice's type for this UDID; cached type belongs only to its saved UDID.
+    nonisolated static func runDeviceType(udid: String, profile: DeviceProfile, devices: [[String: Any]]?) -> String? {
+        for device in devices ?? [] {
+            guard let hardware = device["hardwareProperties"] as? [String: Any],
+                  let id = hardware["udid"] as? String, id.caseInsensitiveCompare(udid) == .orderedSame,
+                  let type = hardware["deviceType"] as? String, !type.isEmpty else { continue }
+            return type
+        }
+        guard let savedID = profile.udid, savedID.caseInsensitiveCompare(udid) == .orderedSame else { return nil }
+        return profile.deviceType
+    }
+
+    nonisolated static func hasWatchApp(in targets: [[String: Any]]) -> Bool {
+        targets.contains {
+            guard let settings = $0["buildSettings"] as? [String: String] else { return false }
+            return settings["WRAPPER_EXTENSION"] == "app" && settings["PLATFORM_NAME"] == "watchos"
+        }
+    }
+
     /// Select an app for the destination platform, preferring the scheme's target.
     nonisolated static func appTarget(in targets: [[String: Any]], scheme: String,
                                       deviceType: String? = nil) -> [String: String]?
     {
+        if deviceType == nil, hasWatchApp(in: targets) {
+            return nil
+        }
         let watch = deviceType == "appleWatch"
         let apps = targets.compactMap {
             $0["buildSettings"] as? [String: String]

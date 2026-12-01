@@ -296,6 +296,23 @@ private func parsed(_ s: String) -> Result<CLI.Parsed, CLI.ArgumentError> {
     #expect(CLI.appTarget(in: targets, scheme: "Watch", deviceType: "iPhone")?["TARGET_NAME"] == "Phone")
     #expect(CLI.appTarget(in: [phone], scheme: "Phone", deviceType: "appleWatch") == nil)
     #expect(CLI.appTarget(in: [watch], scheme: "Watch", deviceType: "iPhone") == nil)
+    #expect(CLI.appTarget(in: targets, scheme: "Watch", deviceType: nil) == nil)
+    #expect(CLI.appTarget(in: [phone], scheme: "Phone", deviceType: nil)?["TARGET_NAME"] == "Phone")
+}
+
+@Test func runUsesTheTypeOfTheResolvedDevice() {
+    func device(_ id: String, _ type: String) -> [String: Any] {
+        ["hardwareProperties": ["udid": id, "deviceType": type]]
+    }
+    var p = profile("Watch")
+    p.udid = "ABC"
+    p.deviceType = "iPhone"
+    let devices = [device("OTHER", "iPhone"), device("abc", "appleWatch")]
+    #expect(CLI.runDeviceType(udid: "ABC", profile: p, devices: devices) == "appleWatch")
+    #expect(CLI.runDeviceType(udid: "abc", profile: p, devices: nil) == "iPhone")
+    #expect(CLI.runDeviceType(udid: "OTHER", profile: p, devices: nil) == nil)
+    p.udid = nil
+    #expect(CLI.runDeviceType(udid: "ABC", profile: p, devices: []) == nil)
 }
 
 @Test func aStatusProbeGetsOnlyTheTimeTheWaitHasLeft() {
