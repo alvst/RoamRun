@@ -16,6 +16,7 @@ enum CLI {
         "down",
         "status",
         "doctor",
+        "watch",
         "run",
         "install",
         "ota",
@@ -158,6 +159,7 @@ enum CLI {
                                      deadline is looked at again, so it can return several seconds after N)
       doctor [name] [--json]         Check each step from this Mac to the device and say what to fix
                                      (without a name: devices with a running bridge, or all if none runs)
+      watch status <UDID> [--json]   Report Xcode's view of a physical Apple Watch (experimental)
       run <name> [--scheme S] [--workspace W | --project P] [--configuration C] [--logs] [launch options]
                                      Build the project in this folder for the device, install and launch it
                                      (--logs: then stream its output like `logs`)
@@ -259,6 +261,17 @@ enum CLI {
             if args[0] == "init" {
                 initSkill(args)
             } // takes no iPhone name
+            if args[0] == "watch" {
+                let parsed: Parsed
+                switch parse(args) {
+                case .success(let p): parsed = p
+                case .failure(let e): fail(e.message)
+                }
+                guard parsed.words.count == 2, parsed.words[0] == "status" else {
+                    fail("usage: roamrun watch status <UDID> [--json]")
+                }
+                watchStatus(parsed.words[1], json: parsed.flags.contains("--json"))
+            }
             let store = ProfileStore()
             let profiles = store.load()
             if let copy = store.keptUnreadable {
@@ -618,6 +631,7 @@ enum CLI {
         "version": (["--check"], 0 ... 0),
         "--version": (["--check"], 0 ... 0),
         "doctor": (["--json"], 0 ... 1),
+        "watch": (["--json"], 0 ... 2),
         "down": ([], 0 ... 1),
         "up": (["-v", "-d", detachedFlag], 0 ... 1),
         "logs": (["--arg=", "--env=", "--url="], 0 ... 2),

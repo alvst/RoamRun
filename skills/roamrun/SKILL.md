@@ -13,6 +13,14 @@ launch and debug it however you normally would — your usual steps or another
 skill for `xcodebuild` / `devicectl` / `lldb` — with the UDID from `roamrun`.
 `roamrun run` is there for when you have nothing else.
 
+Apple Watch remote bridging and debugging are experimental and have not been
+verified. For a Watch already paired with Xcode, `roamrun watch status <UDID> --json`
+reports CoreDevice's view without needing a RoamRun profile. A connected result
+does not prove remote routing, app launch or LLDB debugging. Compare the Watch
+on the local network and after moving away, then test launch and an LLDB
+breakpoint on the actual device before claiming debugging works. Exit 0 means
+CoreDevice reports connected; all other states exit 1.
+
 ## 1. Check it's installed
 
 ```sh
