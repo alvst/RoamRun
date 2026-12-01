@@ -91,6 +91,14 @@ extension CLI {
                               label: String?) -> Never
     {
         let out = URL(fileURLWithPath: file).standardizedFileURL
+        // Standard streams that are closed are taken up: the file, or the device's connection, would get their number and what is said.
+        var spare = open("/dev/null", O_RDWR | O_CLOEXEC)
+        while (0 ... 2).contains(spare) {
+            spare = open("/dev/null", O_RDWR | O_CLOEXEC)
+        }
+        close(spare)
+        // A reader of what is noted that has gone doesn't end it, with the file left behind.
+        signal(SIGPIPE, SIG_IGN)
         // The file is had before the pairing, and written through what was had: checked now and
         // written after the code was entered, another could be put there in between.
         let fd: Int32
@@ -121,8 +129,13 @@ extension CLI {
             print(
                 "On \(profile.displayName) (iOS 27 or later, on this Mac's Wi‑Fi): Settings › Privacy & Security › Developer Mode › “\(listening.name)”."
             )
-            let paired = try listening.accept {
-                print("Enter this code there: \($0)")
+            let paired = try listening.accept(note: {
+                note("roamrun: pairing: \($0)")
+            }) {
+                // Nobody to read the code: ended as by a signal, and nothing is left.
+                if !Self.write(Data("Enter this code there: \($0)\n".utf8), to: STDOUT_FILENO) {
+                    raise(SIGTERM)
+                }
             }
             let known = others.compactMap { o in
                 o.udid.map {
