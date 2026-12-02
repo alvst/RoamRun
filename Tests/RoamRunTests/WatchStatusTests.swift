@@ -33,4 +33,7 @@ import Testing
     let parsed = try CLI.parse(["watch", "status", "ABC-123", "--json"]).get()
     #expect(parsed.words == ["status", "ABC-123"] && parsed.flags.contains("--json"))
     #expect(throws: CLI.ArgumentError.self) { try CLI.parse(["watch", "status", "ABC", "extra"]).get() }
+    let check = try CLI.parse(["watch", "check", "ABC-123", "com.example.watchkitapp", "--json"]).get()
+    #expect(check.words == ["check", "ABC-123", "com.example.watchkitapp"] && check.flags.contains("--json"))
+    #expect(throws: CLI.ArgumentError.self) { try CLI.parse(["watch", "check", "ABC"]).get() }
 }

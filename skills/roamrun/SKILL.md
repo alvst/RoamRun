@@ -21,6 +21,13 @@ on the local network and after moving away, then test launch and an LLDB
 breakpoint on the actual device before claiming debugging works. Exit 0 means
 CoreDevice reports connected; all other states exit 1.
 
+For a Watch within wireless range of the Mac, `roamrun watch check <UDID> <bundle-id>`
+starts nearby Bonjour discovery and asks Xcode for information about an installed app.
+This command uses Apple's peer-to-peer Wi-Fi and needs Wi-Fi and Bluetooth enabled;
+the Watch and Mac can be on separate Wi-Fi networks while still in range. A successful
+app query verifies the current connection. The command cannot reach a distant Watch
+through Tailscale, and does not install or launch an app.
+
 ## 1. Check it's installed
 
 ```sh

@@ -160,6 +160,8 @@ enum CLI {
       doctor [name] [--json]         Check each step from this Mac to the device and say what to fix
                                      (without a name: devices with a running bridge, or all if none runs)
       watch status <UDID> [--json]   Report Xcode's view of a physical Apple Watch (experimental)
+      watch check <UDID> <bundle-id> [--json]
+                                     Discover nearby Watch tunnels while Xcode checks the installed app
       run <name> [--scheme S] [--workspace W | --project P] [--configuration C] [--logs] [launch options]
                                      Build the project in this folder for the device, install and launch it
                                      (--logs: then stream its output like `logs`)
@@ -267,10 +269,11 @@ enum CLI {
                 case .success(let p): parsed = p
                 case .failure(let e): fail(e.message)
                 }
-                guard parsed.words.count == 2, parsed.words[0] == "status" else {
-                    fail("usage: roamrun watch status <UDID> [--json]")
+                let json = parsed.flags.contains("--json")
+                if parsed.words[0] == "status" {
+                    watchStatus(parsed.words[1], json: json)
                 }
-                watchStatus(parsed.words[1], json: parsed.flags.contains("--json"))
+                watchCheck(parsed.words[1], bundleID: parsed.words[2], json: json)
             }
             let store = ProfileStore()
             let profiles = store.load()
@@ -631,7 +634,7 @@ enum CLI {
         "version": (["--check"], 0 ... 0),
         "--version": (["--check"], 0 ... 0),
         "doctor": (["--json"], 0 ... 1),
-        "watch": (["--json"], 0 ... 2),
+        "watch": (["--json"], 0 ... 3),
         "down": ([], 0 ... 1),
         "up": (["-v", "-d", detachedFlag], 0 ... 1),
         "logs": (["--arg=", "--env=", "--url="], 0 ... 2),
@@ -778,6 +781,13 @@ enum CLI {
             guard let n = Double(w), n.isFinite,
                   n >= 0 else { return .failure(.init(message: "--wait needs a number of seconds")) }
             p.wait = n
+        }
+        if args[0] == "watch" {
+            let form = p.words.first
+            guard (form == "status" && p.words.count == 2) || (form == "check" && p.words.count == 3) else {
+                return .failure(.init(message:
+                    "usage: roamrun watch status <UDID> [--json] or roamrun watch check <UDID> <bundle-id> [--json]"))
+            }
         }
         return .success(p)
     }

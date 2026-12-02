@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 extension CLI {
     struct WatchReport: Encodable, Equatable {
@@ -41,11 +42,7 @@ extension CLI {
     }
 
     static func watchStatus(_ udid: String, json: Bool) -> Never {
-        guard !udid.isEmpty, udid.allSatisfy({
-            $0.isHexDigit || $0 == "-"
-        }) else {
-            fail("the Watch UDID must contain only hexadecimal digits and hyphens")
-        }
+        checkWatchUDID(udid)
         let report = watchReport(udid: udid, result: Proc.devicectl(["list", "devices"], timeout: 30))
         if json {
             let encoder = JSONEncoder()
@@ -55,5 +52,58 @@ extension CLI {
             print("\(report.detail)\n\(report.limitation)")
         }
         exit(report.state == "connected" ? 0 : 1)
+    }
+
+    static func watchCheck(_ udid: String, bundleID: String, json: Bool) -> Never {
+        checkWatchUDID(udid)
+        guard !bundleID.isEmpty else { fail("the app bundle identifier is required") }
+        let result = queryWatchApp(udid: udid, bundleID: bundleID, json: json)
+        FileHandle.standardOutput.write(Data(result.out.utf8))
+        FileHandle.standardError.write(Data(result.err.utf8))
+        exit(result.status)
+    }
+
+    private static func checkWatchUDID(_ udid: String) {
+        guard !udid.isEmpty, udid.contains(where: \.isHexDigit), udid.allSatisfy({
+            $0.isHexDigit || $0 == "-"
+        }) else {
+            fail("the Watch UDID must contain only hexadecimal digits and hyphens")
+        }
+    }
+
+    private static func queryWatchApp(udid: String, bundleID: String, json: Bool) -> Proc.Result {
+        // Let macOS discover the nearby Watch tunnel while CoreDevice negotiates it.
+        // CoreDevice opens and authenticates the connection itself.
+        let parameters = NWParameters.tcp
+        parameters.includePeerToPeer = true
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_rp-tunnel._tcp", domain: nil), using: parameters)
+        let started = DispatchSemaphore(value: 0)
+        browser.stateUpdateHandler = { state in
+            switch state {
+            case .ready, .failed, .cancelled: started.signal()
+            default: break
+            }
+        }
+        browser.browseResultsChangedHandler = { _, _ in }
+        browser.start(queue: DispatchQueue(label: "roamrun.watch.discovery"))
+        defer { browser.cancel() }
+        _ = started.wait(timeout: .now() + 3)
+
+        var arguments = [
+            "devicectl",
+            "device",
+            "info",
+            "apps",
+            "--device",
+            udid,
+            "--bundle-id",
+            bundleID,
+            "--timeout",
+            "55"
+        ]
+        if json {
+            arguments += ["--quiet", "--json-output", "-"]
+        }
+        return Proc.run("/usr/bin/xcrun", arguments, timeout: 60)
     }
 }
