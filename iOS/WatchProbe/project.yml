@@ -1,0 +1,19 @@
+name: RoamRunWatchProbe
+options:
+  xcodeVersion: "27.0"
+  deploymentTarget:
+    iOS: "27.0"
+targets:
+  RoamRunWatchProbe:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.alvst.roamrun.watch-probe
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic

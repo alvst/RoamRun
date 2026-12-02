@@ -45,6 +45,25 @@ first introduces, for the camera when you scan a code, and for notifications whe
 device control. Its own version stays 0.1; what matters is the version of RoamRun on the far Mac,
 0.5.0 or later.
 
+## Testing Watch discovery from an iPhone
+
+`WatchProbe/` is a separate experimental app named **RoamRun Watch Probe**. To build it,
+run `xcodegen generate` in that folder, open `RoamRunWatchProbe.xcodeproj`, and select your
+development team and iPhone in Xcode. Allow Local Network access when the probe starts.
+
+1. With the Watch close to the Mac and iPhone, start a scan in the probe while Xcode runs
+   a read-only query against the paired Watch. This establishes whether the iPhone can see
+   the service when the Mac initiates the tunnel.
+2. Move the iPhone and Watch out of the Mac's Bluetooth and peer-to-peer Wi-Fi range. Keep
+   the iPhone reachable over Tailscale and repeat the scan and Xcode query.
+3. Compare the service UUID negotiated by RemotePairing on the Mac with the probe's scan.
+   The optional UUID field can be filled in after the scan ends. Results are held in memory
+   until another scan starts or the app quits.
+
+The probe only browses `_rp-tunnel._tcp` for up to 60 seconds. Seeing a service verifies
+discovery from the iPhone. A distant Watch would also need a way to negotiate the developer
+tunnel and an authenticated transport that carries it.
+
 ## Pairing a far Mac for Xcode
 
 No text is carried by hand: the app takes the introducing side of `roamrun pair xcode --with`.
