@@ -13,11 +13,19 @@ struct WatchProbeApp: App {
 @MainActor
 @Observable
 private final class Probe {
+    struct Outcome {
+        let title: String
+        let message: String
+    }
+
     var expected = ""
-    private(set) var status = "Stopped"
+    var showsOutcome = false
+    private(set) var outcome: Outcome?
+    private(set) var status = "Ready to scan"
     private(set) var running = false
     private(set) var seen: Set<UUID> = []
     private var browser: NWBrowser?
+    private var browserReady = false
     private var deadline: Task<Void, Never>?
     private var generation = 0
     var validExpected: Bool {
@@ -35,11 +43,12 @@ private final class Probe {
     }
 
     func start() {
-        stop()
         guard validExpected else {
             status = "Enter a valid UUID or leave the field empty."
             return
         }
+        outcome = nil
+        showsOutcome = false
         seen.removeAll()
         running = true
         status = "Starting…"
@@ -49,20 +58,19 @@ private final class Probe {
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_rp-tunnel._tcp", domain: nil), using: parameters)
         self.browser = browser
         browser.stateUpdateHandler = { [weak self] state in
-            let message: String?
-            switch state {
-            case .ready: message = "Looking for services…"
-            case .waiting(let error): message = "Waiting: \(error.localizedDescription)"
-            case .failed(let error): message = "Browse failed: \(error.localizedDescription)"
-            case .setup, .cancelled: message = nil
-            @unknown default: message = nil
-            }
-            guard let message else { return }
             Task { @MainActor [weak self] in
                 guard let self, running, generation == current else { return }
-                status = message
-                if case .failed = state {
-                    stop(keepingStatus: true)
+                switch state {
+                case .ready:
+                    browserReady = true
+                    status = "Looking for services…"
+                case .waiting(let error):
+                    browserReady = false
+                    status = "Waiting: \(error.localizedDescription)"
+                case .failed(let error):
+                    finish(.init(title: "Scan incomplete", message: error.localizedDescription))
+                default:
+                    break
                 }
             }
         }
@@ -82,21 +90,34 @@ private final class Probe {
         deadline = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             guard let self, running, generation == current else { return }
-            stop()
-            status = "Stopped after 60 seconds."
+            if browserReady {
+                let message = seen.isEmpty ? "No Watch services found." : "Watch services found: \(seen.count)."
+                finish(.init(title: "Scan complete", message: message))
+            } else {
+                finish(.init(
+                    title: "Scan incomplete",
+                    message: "Watch service discovery wasn’t ready when time ran out. \(status)"
+                ))
+            }
         }
     }
 
-    func stop(keepingStatus: Bool = false) {
+    private func finish(_ result: Outcome) {
+        stop(message: result.title)
+        outcome = result
+        showsOutcome = true
+    }
+
+    func stop(message: String = "Scan stopped early") {
+        guard running else { return }
         generation += 1
         running = false
+        browserReady = false
         deadline?.cancel()
         deadline = nil
         browser?.cancel()
         browser = nil
-        if !keepingStatus {
-            status = "Stopped"
-        }
+        status = message
     }
 }
 
@@ -143,12 +164,17 @@ private struct ProbeView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background, probe.running {
-                probe.stop()
+            if phase == .background {
+                probe.stop(message: "Scan stopped when the app went to the background")
             }
         }
         .onDisappear {
             probe.stop()
+        }
+        .alert(probe.outcome?.title ?? "Scan ended", isPresented: $probe.showsOutcome, presenting: probe.outcome) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { outcome in
+            Text(outcome.message)
         }
     }
 }
