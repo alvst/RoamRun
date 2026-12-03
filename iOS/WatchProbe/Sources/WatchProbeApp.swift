@@ -22,12 +22,18 @@ private final class Probe {
     var showsOutcome = false
     private(set) var outcome: Outcome?
     private(set) var status = "Ready to scan"
-    private(set) var running = false
+    private(set) var endsAt: ContinuousClock.Instant?
     private(set) var seen: Set<UUID> = []
+    private let clock = ContinuousClock()
     private var browser: NWBrowser?
     private var browserReady = false
     private var deadline: Task<Void, Never>?
     private var generation = 0
+
+    var running: Bool {
+        endsAt != nil
+    }
+
     var validExpected: Bool {
         expected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expectedUUID != nil
     }
@@ -42,6 +48,11 @@ private final class Probe {
         UUID(uuidString: expected.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    func secondsRemaining(until endsAt: ContinuousClock.Instant) -> Int64 {
+        let remaining = max(.zero, clock.now.duration(to: endsAt)).components
+        return remaining.seconds + (remaining.attoseconds > 0 ? 1 : 0)
+    }
+
     func start() {
         guard validExpected else {
             status = "Enter a valid UUID or leave the field empty."
@@ -50,7 +61,6 @@ private final class Probe {
         outcome = nil
         showsOutcome = false
         seen.removeAll()
-        running = true
         status = "Starting…"
         let current = generation
         let parameters = NWParameters.tcp
@@ -86,9 +96,11 @@ private final class Probe {
                 }
             }
         }
+        let endsAt = clock.now.advanced(by: .seconds(60))
+        self.endsAt = endsAt
         browser.start(queue: .main)
-        deadline = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+        deadline = Task { @MainActor [weak self, clock] in
+            do { try await clock.sleep(until: endsAt) } catch { return }
             guard let self, running, generation == current else { return }
             if browserReady {
                 let message = seen.isEmpty ? "No Watch services found." : "Watch services found: \(seen.count)."
@@ -111,7 +123,7 @@ private final class Probe {
     func stop(message: String = "Scan stopped early") {
         guard running else { return }
         generation += 1
-        running = false
+        endsAt = nil
         browserReady = false
         deadline?.cancel()
         deadline = nil
@@ -153,6 +165,17 @@ private struct ProbeView: View {
                         }
                     }
                     .disabled(!probe.running && !probe.validExpected)
+                    if let endsAt = probe.endsAt {
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            LabeledContent("Time remaining") {
+                                Text(
+                                    .seconds(probe.secondsRemaining(until: endsAt)),
+                                    format: .units(allowed: [.seconds], width: .wide)
+                                )
+                                .monospacedDigit()
+                            }
+                        }
+                    }
                     Text(probe.status).foregroundStyle(.secondary)
                     Text("Services seen in this scan: \(probe.seen.count)")
                     if let hasMatch = probe.hasMatch {

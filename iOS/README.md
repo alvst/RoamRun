@@ -60,8 +60,9 @@ development team and iPhone in Xcode. Allow Local Network access when the probe 
    The optional UUID field can be filled in after the scan ends. Results are held in memory
    until another scan starts or the app quits.
 
-The probe only browses `_rp-tunnel._tcp` for up to 60 seconds. Wait for the **Scan complete**
-confirmation and its final count. Stopping the scan early or leaving the app interrupts it.
+The probe only browses `_rp-tunnel._tcp` for up to 60 seconds. The countdown shows the time
+remaining. Wait for the **Scan complete** confirmation and its final count. Stopping the scan
+early or leaving the app interrupts it.
 Seeing a service verifies discovery from the iPhone. A distant Watch would also need a way to
 negotiate the developer tunnel and an authenticated transport that carries it.
 
